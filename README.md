@@ -235,13 +235,17 @@ attribute to the `Trade` class too to handle this. If the version you provide do
 ## AI
 I used the light version of Gemini to help with this project. There isn't a clear hardline where I did and didn't use the Ai, I used it like I would at work. 
 
+
 Where I didn't use it:
   - The high level architecture and design. I picked Hexagonal for the reasons above.
   - The initial code generation and folder structure.
-  - The readme, I wrote this entirely myself.
+  - The readme (except the code example and diagram)
   - Changing the interfaces to better established, e.g. adding `get_or_raise` to the repo interface or merging the `InMemoryRepositories`.
   - Improvements and extensions, I thought of these myself.
+
+
 Where I used a lot of Ai:
   - Understanding the problem.
   - As a rubber duck to help me decide on the Hexagonal architecture.
-  - Tests, it wrote most of them, and I've just validated them.
+  - Tests, I directed it, but it wrote most of them.
+  - The code examples and diagram.
