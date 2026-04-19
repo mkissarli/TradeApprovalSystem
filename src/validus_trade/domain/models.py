@@ -6,6 +6,7 @@ import uuid
 
 from pydantic import BaseModel, Field, model_validator
 
+from validus_trade.domain.currency_codes import CurrencyCode
 from validus_trade.domain.exceptions import HistoryVersionError, TradeValidationError
 
 
@@ -53,22 +54,23 @@ class User(BaseModel):
 
 
 class TradeDetails(BaseModel):
+    # It makes sense for these next two attributes to have a proper class/id/model behind them
+    # But not for this takehome.
     trading_entity: str
     counterparty: str
     direction: TradeDirection
     style: TradeStyle = (
         TradeStyle.FORWARD
     )  # Explicitly Forward contract as per requirements
-    notional_currency: str
+    notional_currency: CurrencyCode
     notional_amount: Decimal = Field(gt=0, description="Size of the trade")
-    underlying: Set[str]
+    underlying: Set[CurrencyCode]
     trade_date: date
     value_date: date
     delivery_date: date
 
     model_config = {
         "frozen": True,
-        "use_enum_values": True,
         "extra": "forbid",
     }
 
@@ -111,9 +113,9 @@ class TradeSnapshot(BaseModel):
     counterparty: str
     direction: TradeDirection
     style: TradeStyle = TradeStyle.FORWARD
-    notional_currency: str
+    notional_currency: CurrencyCode
     notional_amount: Decimal = Field(gt=0, description="Size of the trade")
-    underlying: Set[str]
+    underlying: Set[CurrencyCode]
     trade_date: date
     value_date: date
     delivery_date: date
@@ -121,7 +123,6 @@ class TradeSnapshot(BaseModel):
 
     model_config = {
         "frozen": True,
-        "use_enum_values": True,
         "extra": "forbid",
     }
 

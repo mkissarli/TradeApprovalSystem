@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 from validus_trade.adapters.in_memory_repository import InMemoryRepository
 from validus_trade.application.trade_workflow_engine import TradeWorkflowEngine
@@ -13,6 +14,7 @@ from validus_trade.domain.exceptions import (
     UnauthorizedActionError,
 )
 from validus_trade.domain.models import (
+    CurrencyCode,
     Trade,
     TradeAction,
     TradeDetails,
@@ -127,7 +129,8 @@ class TestTradeDetails:
             value_date=today,
             delivery_date=today,
         )
-        assert valid.notional_currency == "EUR"
+        assert valid.notional_currency is CurrencyCode.EUR
+        assert valid.underlying == {CurrencyCode.EUR}
 
         with pytest.raises(TradeValidationError, match="Dates must follow"):
             TradeDetails(
@@ -172,6 +175,19 @@ class TestTradeDetails:
                 value_date=today,
                 delivery_date=today,
                 strike=Decimal("1.1500"),
+            )
+
+        with pytest.raises(ValidationError, match="EUR"):
+            TradeDetails(
+                trading_entity="A",
+                counterparty="B",
+                direction=TradeDirection.BUY,
+                notional_currency="ZZZ",
+                notional_amount=Decimal("1000"),
+                underlying={"EUR", "USD"},
+                trade_date=today,
+                value_date=today,
+                delivery_date=today,
             )
 
 

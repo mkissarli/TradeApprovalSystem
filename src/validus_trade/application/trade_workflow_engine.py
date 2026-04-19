@@ -111,6 +111,11 @@ class TradeWorkflowEngine:
         """Submit a draft for approval."""
         return self._perform(trade_id, user_id, TradeAction.SUBMIT)
 
+    # There's also some weirdness around `Approve` and `Accept`. I've made them two 
+    # seperate actions. `Approve` is used when a user is reapproving a trade, and 
+    # `Accept` is used when a user is accepting a trade for the first time, based 
+    # on the `State Transition` table. The `Example Scenarios` actually use 
+    # `Approve` for both. Its easy to make these both represent the same thing. 
     def accept(self, trade_id: uuid.UUID, user_id: str) -> Trade:
         """Accept a submitted trade as the approver."""
         return self._perform(trade_id, user_id, TradeAction.ACCEPT)

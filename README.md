@@ -17,6 +17,17 @@ stateDiagram-v2
     SentToCounterparty --> Cancelled: Cancel
 ```
 
+## How To Review
+
+1. Install dependencies with `uv sync`.
+2. Review the main workflow code, probably in this order.
+   - `src/validus_trade/application/trade_workflow_engine.py`: Most of this class are wrappers around `_perform` for the specific action.
+   - `src/validus_trade/domain/models.py`: The dumb domain objects with validations. `Trade` has some logic around history too.
+   - `src/validus_trade/domain/workflow_rules.py`: The simple transition rules we have.
+3. Review the executable scenarios in:
+   - `tests/test_workflow.py`
+4. All the other files like `__init__.py` and `exceptions.py`. These are mostly boilerplate/very simple.
+
 ## How to run
 
 ### Installation
@@ -60,6 +71,8 @@ Deployment is out of scope for this, but it would be handled by having this libr
 ### Usage Example
 If you want to plug this library into an external driving adapter (like a FastAPI router or a local script), you can import and instantiate the engine as follows:
 
+`notional_currency` and `underlying` use the `CurrencyCode` enum, which is backed by the IBAN currency-code list.
+
 | Method | Workflow Action | Valid From | Actor | Result |
 |---|---|---|---|---|
 | `create_draft(requester_id, details)` | Create | New trade | Requester | `Draft` |
@@ -76,6 +89,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from validus_trade import (
+    CurrencyCode,
     Trade,
     TradeDetails,
     TradeDirection,
@@ -101,9 +115,9 @@ details = TradeDetails(
     trading_entity="Validus Fund I",
     counterparty="Bank B",
     direction=TradeDirection.BUY,
-    notional_currency="EUR",
+    notional_currency=CurrencyCode.EUR,
     notional_amount=Decimal("1000000"),
-    underlying={"EUR", "USD"},
+    underlying={CurrencyCode.EUR, CurrencyCode.USD},
     trade_date=today,
     value_date=today + timedelta(days=1),
     delivery_date=today + timedelta(days=2),
@@ -155,6 +169,9 @@ print(executed.get_trade_differences(0, 2))
 
 ## Misc Notes
 I decided to use Pydantic. Given Validus uses FastApi this seemed like a safe bet to be allowed, and makes it a lot easier to do the data validation we needed.
+
+There's also some weirdness around `Approve` and `Accept`. I've made them two seperate actions. `Approve` is used when a user is reapproving a trade, and `Accept` is used when a user is accepting a trade for the first time, based on the `State Transition` table. 
+The `Example Scenarios` actually use `Approve` for both.
 
 ## Architecture
 ### Why Hexagonal Architecture?
@@ -229,8 +246,8 @@ We kind of cheat with out State Machines. We introduce some concepts of a full s
 
 ## Smaller Improvements
 - We use `Decimal` for money. This is fine for the Takehome but we 100% should be using a real Money class that stores this as two parts, with a currency code. In reality we should use a hardened libary for it, such as `money`.
-- In a distributed world, there's a small chance that the database will have a race condition. The queue idea fixes this but we could maybe add a `version`
-attribute to the `Trade` class too to handle this. If the version you provide doesn't match the db, error out.
+- In a distributed world, there's a small chance that the database will have a race condition. The queue idea fixes this but we could maybe add a `version` attribute to the `Trade` class too to handle this. If the version you provide doesn't match the db, error out.
+- It makes sense to add real objects/ids/models for `TradingEntity` and `Counterparty` but that feels out of scope for this takehome.
 
 ## AI
 I used the light version of Gemini to help with this project. There isn't a clear hardline where I did and didn't use the Ai, I used it like I would at work. 

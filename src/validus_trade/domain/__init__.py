@@ -1,3 +1,4 @@
+from validus_trade.domain.currency_codes import CurrencyCode
 from validus_trade.domain.exceptions import (
     EntityNotFoundError,
     HistoryVersionError,
@@ -21,6 +22,7 @@ from validus_trade.domain.models import (
 
 __all__ = [
     "AuditRecord",
+    "CurrencyCode",
     "ExecutionDetails",
     "EntityNotFoundError",
     "HistoryVersionError",
