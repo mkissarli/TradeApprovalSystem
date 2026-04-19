@@ -3,6 +3,7 @@ from typing import Callable, Optional
 
 from validus_trade.domain.exceptions import TradeValidationError
 from validus_trade.domain.models import (
+    ExecutionDetails,
     Trade,
     TradeAction,
     TradeDetails,
@@ -18,29 +19,35 @@ from validus_trade.domain.workflow_policies import (
 
 
 @dataclass(frozen=True)
+class TransitionUpdate:
+    details: Optional[TradeDetails] = None
+    execution_details: Optional[ExecutionDetails] = None
+
+
+@dataclass(frozen=True)
 class TransitionRule:
     from_states: frozenset[TradeState]
     to_state: TradeState
     actor_policy: Callable[[User, Trade], None]
-    mutation: Optional[Callable[[Trade, dict], TradeDetails]] = None
+    mutation: Optional[Callable[[Trade, dict], TransitionUpdate]] = None
 
 
-def apply_trade_update(trade: Trade, payload: dict) -> TradeDetails:
+def apply_trade_update(trade: Trade, payload: dict) -> TransitionUpdate:
     updated_details = payload.get("updated_details")
     if not isinstance(updated_details, TradeDetails):
         raise TradeValidationError("Updating a trade requires valid trade details.")
-    return updated_details
+    return TransitionUpdate(details=updated_details)
 
 
-def apply_final_strike(trade: Trade, payload: dict) -> TradeDetails:
+def apply_final_strike(trade: Trade, payload: dict) -> TransitionUpdate:
     final_strike = payload.get("final_strike")
     if final_strike is None:
         raise TradeValidationError(
             "Booking requires execution confirmation via a final strike."
         )
 
-    return TradeDetails.model_validate(
-        {**trade.details.model_dump(), "strike": final_strike}
+    return TransitionUpdate(
+        execution_details=ExecutionDetails.model_validate({"strike": final_strike})
     )
 
 

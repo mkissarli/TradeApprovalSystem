@@ -8,10 +8,12 @@ from validus_trade.domain.exceptions import (
 )
 from validus_trade.domain.models import (
     AuditRecord,
+    ExecutionDetails,
     Trade,
     TradeAction,
     TradeDetails,
     TradeDirection,
+    TradeSnapshot,
     TradeState,
     TradeStyle,
     User,
@@ -19,6 +21,7 @@ from validus_trade.domain.models import (
 
 __all__ = [
     "AuditRecord",
+    "ExecutionDetails",
     "EntityNotFoundError",
     "HistoryVersionError",
     "InvalidTransitionError",
@@ -27,6 +30,7 @@ __all__ = [
     "TradeDetails",
     "TradeDirection",
     "TradeDomainError",
+    "TradeSnapshot",
     "TradeState",
     "TradeStyle",
     "TradeValidationError",

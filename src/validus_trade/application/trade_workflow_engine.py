@@ -8,10 +8,11 @@ from validus_trade.domain.models import (
     Trade,
     TradeAction,
     TradeDetails,
+    TradeSnapshot,
     TradeState,
     User,
 )
-from validus_trade.domain.workflow_rules import RULES
+from validus_trade.domain.workflow_rules import RULES, TransitionUpdate
 from validus_trade.ports.repository import Repository
 
 
@@ -35,8 +36,25 @@ class TradeWorkflowEngine:
         action: TradeAction,
         target_state: TradeState,
         user: User,
-        details_snapshot: Optional[TradeDetails] = None,
+        transition_update: Optional[TransitionUpdate] = None,
     ) -> Trade:
+        updated_details = (
+            transition_update.details
+            if transition_update is not None and transition_update.details is not None
+            else trade.details
+        )
+        updated_execution_details = (
+            transition_update.execution_details
+            if transition_update is not None
+            and transition_update.execution_details is not None
+            else trade.execution_details
+        )
+        details_snapshot = (
+            TradeSnapshot.from_trade(updated_details, updated_execution_details)
+            if transition_update is not None
+            else None
+        )
+
         audit = AuditRecord(
             action=action,
             user_id=user.user_id,
@@ -49,7 +67,8 @@ class TradeWorkflowEngine:
         updated_trade = trade.model_copy(
             update={
                 "state": target_state,
-                "details": details_snapshot or trade.details,
+                "details": updated_details,
+                "execution_details": updated_execution_details,
                 "history": [*trade.history, audit],
             }
         )
@@ -65,17 +84,8 @@ class TradeWorkflowEngine:
             raise InvalidTransitionError(trade.state, action)
 
         rule.actor_policy(user, trade)
-        details_snapshot = rule.mutation(trade, payload) if rule.mutation else None
-        return self._record_transition(
-            trade, action, rule.to_state, user, details_snapshot
-        )
-
-    def _approval_action_for_state(self, trade: Trade) -> TradeAction:
-        # The brief distinguishes the initial approver acceptance from the
-        # requester's later reapproval after an approver-driven update.
-        if trade.state == TradeState.NEEDS_REAPPROVAL:
-            return TradeAction.APPROVE
-        return TradeAction.ACCEPT
+        transition_update = rule.mutation(trade, payload) if rule.mutation else None
+        return self._record_transition(trade, action, rule.to_state, user, transition_update)
 
     def create_draft(self, requester_id: str, details: TradeDetails) -> Trade:
         """Create a new trade in Draft state."""
@@ -86,7 +96,7 @@ class TradeWorkflowEngine:
             timestamp=time.time(),
             previous_state=TradeState.DRAFT,
             new_state=TradeState.DRAFT,
-            details_snapshot=details,
+            details_snapshot=TradeSnapshot.from_trade(details),
         )
         trade = Trade(
             requester_id=requester.user_id,
@@ -101,10 +111,13 @@ class TradeWorkflowEngine:
         """Submit a draft for approval."""
         return self._perform(trade_id, user_id, TradeAction.SUBMIT)
 
+    def accept(self, trade_id: uuid.UUID, user_id: str) -> Trade:
+        """Accept a submitted trade as the approver."""
+        return self._perform(trade_id, user_id, TradeAction.ACCEPT)
+
     def approve(self, trade_id: uuid.UUID, user_id: str) -> Trade:
-        """Accept a submitted trade or reapprove an updated trade."""
-        trade = self._trade_repo.get_or_raise(trade_id)
-        return self._perform(trade_id, user_id, self._approval_action_for_state(trade))
+        """Reapprove an updated trade as the original requester."""
+        return self._perform(trade_id, user_id, TradeAction.APPROVE)
 
     def update(
         self, trade_id: uuid.UUID, user_id: str, updated_details: TradeDetails

@@ -1,10 +1,12 @@
 from validus_trade.application.trade_workflow_engine import TradeWorkflowEngine
 from validus_trade.domain.models import (
     AuditRecord,
+    ExecutionDetails,
     Trade,
     TradeAction,
     TradeDetails,
     TradeDirection,
+    TradeSnapshot,
     TradeState,
     TradeStyle,
     User,
@@ -12,10 +14,12 @@ from validus_trade.domain.models import (
 
 __all__ = [
     "AuditRecord",
+    "ExecutionDetails",
     "Trade",
     "TradeAction",
     "TradeDetails",
     "TradeDirection",
+    "TradeSnapshot",
     "TradeState",
     "TradeStyle",
     "TradeWorkflowEngine",

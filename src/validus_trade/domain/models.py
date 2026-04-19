@@ -1,7 +1,7 @@
-from decimal import Decimal
 from datetime import date
+from decimal import Decimal
 from enum import Enum
-from typing import Set, Any, Optional
+from typing import Any, Optional, Set
 import uuid
 
 from pydantic import BaseModel, Field, model_validator
@@ -65,12 +65,21 @@ class TradeDetails(BaseModel):
     trade_date: date
     value_date: date
     delivery_date: date
-    strike: Optional[Decimal] = None  # Only available after trades are executed
 
     model_config = {
         "frozen": True,
         "use_enum_values": True,
+        "extra": "forbid",
     }
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_execution_only_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "strike" in data:
+            raise TradeValidationError(
+                "Strike can only be recorded when booking an executed trade."
+            )
+        return data
 
     @model_validator(mode="after")
     def validate_rules(self) -> "TradeDetails":
@@ -85,10 +94,45 @@ class TradeDetails(BaseModel):
             raise TradeValidationError(
                 "Notional currency must be one of the underlying currencies."
             )
-
-        # Optional: Strike presence check could go here if we enforced it based on state,
-        # but since TradeDetails is stateless, the workflow manages when Strike is expected.
         return self
+
+
+class ExecutionDetails(BaseModel):
+    strike: Decimal = Field(gt=0, description="Agreed execution rate")
+
+    model_config = {
+        "frozen": True,
+        "extra": "forbid",
+    }
+
+
+class TradeSnapshot(BaseModel):
+    trading_entity: str
+    counterparty: str
+    direction: TradeDirection
+    style: TradeStyle = TradeStyle.FORWARD
+    notional_currency: str
+    notional_amount: Decimal = Field(gt=0, description="Size of the trade")
+    underlying: Set[str]
+    trade_date: date
+    value_date: date
+    delivery_date: date
+    strike: Optional[Decimal] = None
+
+    model_config = {
+        "frozen": True,
+        "use_enum_values": True,
+        "extra": "forbid",
+    }
+
+    @classmethod
+    def from_trade(
+        cls,
+        details: TradeDetails,
+        execution_details: Optional[ExecutionDetails] = None,
+    ) -> "TradeSnapshot":
+        strike = execution_details.strike if execution_details is not None else None
+        return cls(**details.model_dump(), strike=strike)
 
 
 class AuditRecord(BaseModel):
@@ -97,8 +141,8 @@ class AuditRecord(BaseModel):
     timestamp: float
     previous_state: TradeState
     new_state: TradeState
-    details_snapshot: Optional[TradeDetails] = (
-        None  # If there was a mutation to details
+    details_snapshot: Optional[TradeSnapshot] = (
+        None  # Snapshot is recorded when the visible trade data changes.
     )
 
     model_config = {
@@ -111,6 +155,7 @@ class Trade(BaseModel):
     trade_id: uuid.UUID = Field(default_factory=uuid.uuid4)
     requester_id: str
     details: TradeDetails
+    execution_details: Optional[ExecutionDetails] = None
     state: TradeState = TradeState.DRAFT
 
     # Note on Storage: In a NoSQL (MongoDB) context, this list seamlessly maps as an
@@ -133,8 +178,8 @@ class Trade(BaseModel):
             )
         return history_list
 
-    def get_details_at_version(self, version: int) -> TradeDetails:
-        """Return the trade details snapshot recorded at a specific history version."""
+    def get_details_at_version(self, version: int) -> TradeSnapshot:
+        """Return the visible trade snapshot recorded at a specific history version."""
         if version < 0 or version >= len(self.history):
             raise HistoryVersionError(
                 f"Version {version} is out of range for trade history of length {len(self.history)}."
@@ -151,7 +196,7 @@ class Trade(BaseModel):
                 f"No trade details snapshot is available for version {version}."
             )
 
-        return TradeDetails.model_validate(current_snapshot)
+        return TradeSnapshot.model_validate(current_snapshot)
 
     def get_trade_differences(self, version_a: int, version_b: int) -> dict[str, tuple]:
         """

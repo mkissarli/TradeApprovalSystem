@@ -60,6 +60,17 @@ Deployment is out of scope for this, but it would be handled by having this libr
 ### Usage Example
 If you want to plug this library into an external driving adapter (like a FastAPI router or a local script), you can import and instantiate the engine as follows:
 
+| Method | Workflow Action | Valid From | Actor | Result |
+|---|---|---|---|---|
+| `create_draft(requester_id, details)` | Create | New trade | Requester | `Draft` |
+| `submit(trade_id, user_id)` | Submit | `Draft` | Requester | `PendingApproval` |
+| `accept(trade_id, user_id)` | Accept | `PendingApproval` | Approver who is not the requester | `Approved` |
+| `update(trade_id, user_id, updated_details)` | Update | `PendingApproval` | Approver who is not the requester | `NeedsReapproval` |
+| `approve(trade_id, user_id)` | Approve | `NeedsReapproval` | Original requester | `Approved` |
+| `cancel(trade_id, user_id)` | Cancel | `PendingApproval`, `NeedsReapproval`, `Approved`, `SentToCounterparty` | Requester or approver | `Cancelled` |
+| `send_to_execute(trade_id, user_id)` | SendToExecute | `Approved` | Approver who is not the requester | `SentToCounterparty` |
+| `book(trade_id, user_id, final_strike)` | Book | `SentToCounterparty` | Requester or approver | `Executed` |
+
 ```python
 from datetime import date, timedelta
 from decimal import Decimal
@@ -73,18 +84,18 @@ from validus_trade import (
 )
 from validus_trade.adapters import InMemoryRepository
 
-# 1. Setup Data Repositories
+# 1. Setup repositories
 user_repo = InMemoryRepository(target_type=User, id_extractor=lambda u: u.user_id)
 trade_repo = InMemoryRepository(target_type=Trade, id_extractor=lambda t: t.trade_id)
 
-# 2. Seed Users
+# 2. Seed users
 user_repo.add(User(user_id="Alice_Requester", is_approver=False))
 user_repo.add(User(user_id="Bob_Approver", is_approver=True))
 
-# 3. Initialize Engine
+# 3. Initialize the workflow engine
 engine = TradeWorkflowEngine(trade_repo=trade_repo, user_repo=user_repo)
 
-# 4. Execute Workflow
+# 4. Scenario A: submit and accept a trade
 today = date.today()
 details = TradeDetails(
     trading_entity="Validus Fund I",
@@ -100,10 +111,46 @@ details = TradeDetails(
 
 draft = engine.create_draft(requester_id="Alice_Requester", details=details)
 submitted = engine.submit(trade_id=draft.trade_id, user_id="Alice_Requester")
-approved = engine.approve(trade_id=submitted.trade_id, user_id="Bob_Approver")
+accepted = engine.accept(trade_id=submitted.trade_id, user_id="Bob_Approver")
 
-print(approved.state)
-print(approved.get_tabular_history())
+# 5. Scenario B: update, reapprove, send to execute, and book
+draft_for_update = engine.create_draft(
+    requester_id="Alice_Requester",
+    details=details,
+)
+submitted_for_update = engine.submit(
+    trade_id=draft_for_update.trade_id,
+    user_id="Alice_Requester",
+)
+updated_details = details.model_copy(update={"notional_amount": Decimal("1200000")})
+needs_reapproval = engine.update(
+    trade_id=submitted_for_update.trade_id,
+    user_id="Bob_Approver",
+    updated_details=updated_details,
+)
+
+# 6. Original requester reapproves the updated trade
+reapproved = engine.approve(
+    trade_id=needs_reapproval.trade_id,
+    user_id="Alice_Requester",
+)
+
+# 7. Send to the counterparty, then book with the final strike
+sent = engine.send_to_execute(
+    trade_id=reapproved.trade_id,
+    user_id="Bob_Approver",
+)
+executed = engine.book(
+    trade_id=sent.trade_id,
+    user_id="Alice_Requester",
+    final_strike="1.1500",
+)
+
+print(accepted.state)
+print(executed.execution_details.strike)
+print(executed.get_tabular_history())
+print(executed.get_details_at_version(0))
+print(executed.get_trade_differences(0, 2))
 ```
 
 ## Misc Notes

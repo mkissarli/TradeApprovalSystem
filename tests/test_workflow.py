@@ -43,7 +43,7 @@ def _build_trade_to_state(
         )
         return engine.update(trade.trade_id, approver.user_id, updated_details)
 
-    trade = engine.approve(trade.trade_id, approver.user_id)
+    trade = engine.accept(trade.trade_id, approver.user_id)
     if target_state == TradeState.APPROVED:
         return trade
 
@@ -158,17 +158,34 @@ class TestTradeDetails:
                 delivery_date=today,
             )
 
+        with pytest.raises(
+            TradeValidationError, match="booking an executed trade"
+        ):
+            TradeDetails(
+                trading_entity="A",
+                counterparty="B",
+                direction=TradeDirection.BUY,
+                notional_currency="EUR",
+                notional_amount=Decimal("1000"),
+                underlying={"EUR", "USD"},
+                trade_date=today,
+                value_date=today,
+                delivery_date=today,
+                strike=Decimal("1.1500"),
+            )
+
 
 class TestTradeWorkflowEngine:
-    def test_submit_and_approve(self, engine, requester, approver, valid_details):
+    def test_submit_and_accept(self, engine, requester, approver, valid_details):
         trade = engine.create_draft(requester.user_id, valid_details)
         assert trade.state == TradeState.DRAFT
 
         trade = engine.submit(trade.trade_id, requester.user_id)
         assert trade.state == TradeState.PENDING_APPROVAL
 
-        trade = engine.approve(trade.trade_id, approver.user_id)
+        trade = engine.accept(trade.trade_id, approver.user_id)
         assert trade.state == TradeState.APPROVED
+        assert trade.history[-1].action == TradeAction.ACCEPT
 
     def test_update_and_reapprove(self, engine, requester, approver, valid_details):
         trade = _build_trade_to_state(
@@ -203,7 +220,8 @@ class TestTradeWorkflowEngine:
 
         trade = engine.book(trade.trade_id, requester.user_id, final_strike="1.1500")
         assert trade.state == TradeState.EXECUTED
-        assert trade.details.strike == Decimal("1.1500")
+        assert trade.execution_details is not None
+        assert trade.execution_details.strike == Decimal("1.1500")
 
     def test_booking_requires_execution_confirmation(
         self, engine, requester, approver, valid_details
@@ -229,7 +247,7 @@ class TestTradeWorkflowEngine:
         with pytest.raises(
             UnauthorizedActionError, match="cannot approve their own trade"
         ):
-            engine.approve(trade.trade_id, self_approver.user_id)
+            engine.accept(trade.trade_id, self_approver.user_id)
 
     def test_authorization_non_approver(self, engine, requester, valid_details):
         trade = engine.create_draft(requester.user_id, valid_details)
@@ -244,6 +262,7 @@ class TestTradeWorkflowEngine:
         ("action_name", "kwargs"),
         [
             ("submit", {}),
+            ("accept", {}),
             ("approve", {}),
             ("update", {"updated_details": None}),
             ("cancel", {}),
@@ -267,6 +286,7 @@ class TestTradeWorkflowEngine:
         ("action_name", "kwargs"),
         [
             ("submit", {}),
+            ("accept", {}),
             ("approve", {}),
             ("update", {"updated_details": None}),
             ("cancel", {}),
@@ -316,12 +336,14 @@ class TestTradeWorkflowEngine:
     @pytest.mark.parametrize(
         ("state", "action_name", "actor", "kwargs"),
         [
+            (TradeState.DRAFT, "accept", "approver", {}),
             (TradeState.DRAFT, "approve", "approver", {}),
             (TradeState.DRAFT, "update", "approver", {"updated_details": None}),
             (TradeState.DRAFT, "cancel", "requester", {}),
             (TradeState.DRAFT, "send_to_execute", "approver", {}),
             (TradeState.DRAFT, "book", "requester", {"final_strike": "1.1500"}),
             (TradeState.PENDING_APPROVAL, "submit", "requester", {}),
+            (TradeState.PENDING_APPROVAL, "approve", "requester", {}),
             (TradeState.PENDING_APPROVAL, "send_to_execute", "approver", {}),
             (
                 TradeState.PENDING_APPROVAL,
@@ -336,6 +358,7 @@ class TestTradeWorkflowEngine:
                 "approver",
                 {"updated_details": None},
             ),
+            (TradeState.NEEDS_REAPPROVAL, "accept", "approver", {}),
             (TradeState.NEEDS_REAPPROVAL, "send_to_execute", "approver", {}),
             (
                 TradeState.NEEDS_REAPPROVAL,
@@ -344,10 +367,12 @@ class TestTradeWorkflowEngine:
                 {"final_strike": "1.1500"},
             ),
             (TradeState.APPROVED, "submit", "requester", {}),
+            (TradeState.APPROVED, "accept", "approver", {}),
             (TradeState.APPROVED, "approve", "approver", {}),
             (TradeState.APPROVED, "update", "approver", {"updated_details": None}),
             (TradeState.APPROVED, "book", "requester", {"final_strike": "1.1500"}),
             (TradeState.SENT_TO_COUNTERPARTY, "submit", "requester", {}),
+            (TradeState.SENT_TO_COUNTERPARTY, "accept", "approver", {}),
             (TradeState.SENT_TO_COUNTERPARTY, "approve", "approver", {}),
             (
                 TradeState.SENT_TO_COUNTERPARTY,
@@ -386,7 +411,7 @@ class TestTradeWorkflowEngine:
                 {},
                 "Only the original requester can submit the draft",
             ),
-            ("approve", "requester", {}, "does not have approver privileges"),
+            ("accept", "requester", {}, "does not have approver privileges"),
             ("send_to_execute", "requester", {}, "does not have approver privileges"),
             (
                 "cancel",
@@ -430,7 +455,7 @@ class TestTradeWorkflowEngine:
         if action_name != "submit":
             trade = engine.submit(trade.trade_id, requester.user_id)
         if action_name in {"send_to_execute", "book"}:
-            trade = engine.approve(trade.trade_id, approver.user_id)
+            trade = engine.accept(trade.trade_id, approver.user_id)
         if action_name == "book":
             trade = engine.send_to_execute(trade.trade_id, approver.user_id)
         if action_name == "approve" and actor == "approver" and kwargs == {}:
