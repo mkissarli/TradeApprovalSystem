@@ -3,8 +3,9 @@ from typing import Dict, List, Optional, Generic, TypeVar, Callable
 from validus_trade.domain.exceptions import EntityNotFoundError
 from validus_trade.ports.repository import Repository
 
-T = TypeVar('T')
-K = TypeVar('K')
+T = TypeVar("T")
+K = TypeVar("K")
+
 
 class InMemoryRepository(Repository[T, K], Generic[T, K]):
     """Generic Adapter for in-memory storage."""
@@ -17,7 +18,9 @@ class InMemoryRepository(Repository[T, K], Generic[T, K]):
     def add(self, entity: T) -> None:
         key = self._id_extractor(entity)
         if key in self._store:
-            raise ValueError(f"{self._target_type.__name__} with ID '{key}' already exists.")
+            raise ValueError(
+                f"{self._target_type.__name__} with ID '{key}' already exists."
+            )
         self._store[key] = entity
 
     def save(self, entity: T) -> None:
@@ -30,7 +33,9 @@ class InMemoryRepository(Repository[T, K], Generic[T, K]):
     def get_or_raise(self, id: K) -> T:
         entity = self._store.get(id)
         if not entity:
-            raise EntityNotFoundError(f"{self._target_type.__name__} with ID '{id}' not found.")
+            raise EntityNotFoundError(
+                f"{self._target_type.__name__} with ID '{id}' not found."
+            )
         return entity
 
     def list_all(self) -> List[T]:

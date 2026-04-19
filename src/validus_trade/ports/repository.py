@@ -1,8 +1,9 @@
 from abc import ABC, abstractmethod
 from typing import Generic, TypeVar, Optional, List
 
-T = TypeVar('T')
-K = TypeVar('K')
+T = TypeVar("T")
+K = TypeVar("K")
+
 
 class Repository(ABC, Generic[T, K]):
     """Generic Port for data storage."""

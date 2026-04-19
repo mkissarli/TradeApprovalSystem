@@ -1,5 +1,22 @@
 # Trading Approval System
 
+## Workflow Overview
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft
+    Draft --> PendingApproval: Submit
+    PendingApproval --> Approved: Accept
+    PendingApproval --> NeedsReapproval: Update
+    PendingApproval --> Cancelled: Cancel
+    NeedsReapproval --> Approved: Approve
+    NeedsReapproval --> Cancelled: Cancel
+    Approved --> SentToCounterparty: SendToExecute
+    Approved --> Cancelled: Cancel
+    SentToCounterparty --> Executed: Book
+    SentToCounterparty --> Cancelled: Cancel
+```
+
 ## How to run
 
 ### Installation
@@ -18,11 +35,23 @@ We use `uv` for package management. We pick `uv` as its fast and modern. Alterna
    ```
 
 ### Running the Library 
-Because this is a pure domain library, the primary way to "run" and verify the workflow is by executing the test suite. The tests act as executable specifications for all case study scenarios.
+Because this is a pure library (i.e. no attached services), the primary way to "run" and verify the workflow is by executing the test suite. The tests act as executable specifications for all case study scenarios.
 
 Run the full suite using:
 ```bash
 uv run pytest tests/ -v
+```
+
+### Development Tooling
+
+Format the codebase using:
+```bash
+uv run black src tests
+```
+
+Run static type checking using:
+```bash
+uv run mypy src
 ```
 
 ### Deployment
@@ -32,9 +61,17 @@ Deployment is out of scope for this, but it would be handled by having this libr
 If you want to plug this library into an external driving adapter (like a FastAPI router or a local script), you can import and instantiate the engine as follows:
 
 ```python
-from validus_trade.domain.models import TradeDetails, User
-from validus_trade.adapters.in_memory_repository import InMemoryRepository
-from validus_trade.workflow.engine import TradeWorkflowEngine
+from datetime import date, timedelta
+from decimal import Decimal
+
+from validus_trade import (
+    Trade,
+    TradeDetails,
+    TradeDirection,
+    TradeWorkflowEngine,
+    User,
+)
+from validus_trade.adapters import InMemoryRepository
 
 # 1. Setup Data Repositories
 user_repo = InMemoryRepository(target_type=User, id_extractor=lambda u: u.user_id)
@@ -48,14 +85,29 @@ user_repo.add(User(user_id="Bob_Approver", is_approver=True))
 engine = TradeWorkflowEngine(trade_repo=trade_repo, user_repo=user_repo)
 
 # 4. Execute Workflow
-details = TradeDetails(...) # Initialize details
+today = date.today()
+details = TradeDetails(
+    trading_entity="Validus Fund I",
+    counterparty="Bank B",
+    direction=TradeDirection.BUY,
+    notional_currency="EUR",
+    notional_amount=Decimal("1000000"),
+    underlying={"EUR", "USD"},
+    trade_date=today,
+    value_date=today + timedelta(days=1),
+    delivery_date=today + timedelta(days=2),
+)
+
 draft = engine.create_draft(requester_id="Alice_Requester", details=details)
 submitted = engine.submit(trade_id=draft.trade_id, user_id="Alice_Requester")
 approved = engine.approve(trade_id=submitted.trade_id, user_id="Bob_Approver")
+
+print(approved.state)
+print(approved.get_tabular_history())
 ```
 
 ## Misc Notes
-I decided to use Pydantic. Given Validus seems to use FastApi this seemed like a safe bet to be allowed, and makes it a lot easier to do the data validation we needed.
+I decided to use Pydantic. Given Validus uses FastApi this seemed like a safe bet to be allowed, and makes it a lot easier to do the data validation we needed.
 
 ## Architecture
 ### Why Hexagonal Architecture?
@@ -84,7 +136,7 @@ So why not a Model-View-Controller (MVC) pattern?
 
 ### Vs Event-driven Architecture
 
-1) Our current code is sync, and event driven is async. The event driven architecture is the correct solution here, but for a takehome, even more excessive than this hexagonal approach. In a EDA you would have a central queue we push to that has independent workers to update the db with. I
+1) Our current code is sync, and event driven is (almost always) async. The event driven architecture is the correct solution here, but for a takehome, even more excessive than this hexagonal approach. In a EDA you would have a central queue we push to that has independent workers to update the db with.
 2) An event-driven architecture would be essential in any high throughput system or fault sensitive work. The use of a queue, such as Kafka, means that if a downstream service is down, the queue holds the message and we don't lose data. Additional the queue means we can scale horizontally easily, as well as put in rate limiting to avoid overwhelming downstream services if there is a sudden burst of data. If something were to break, Kafka at least, allows us to replay the events to recover.
 
 ## Extensions 
@@ -120,10 +172,13 @@ Ideally we want logging at every stage of the process. This is especially import
 Using Hexagonal architecture, we can just add a Logging interface and use an adpater for whatever logging solution we need (Sumo, Datadog, homebrewed). It also makes sense to log more system level metrics, such as CPU usage, response time, database load, etc, to something like Prometheus to help with debugging and OnCall.
 
 ### Testing 
-Currently we have relatively basic tests. Adding full E2E tests would be massively beneficial, especially if we do go down the Queue route. A benefit of this general architecture, and anything that uses interfaces heavily, is that we can easily mock it (and the creation of an `InMemoryRepository` is exactly how we would do it.)
+We have a good collection of tests, and they're fairly exhaustive around the main domain logic. With that said adding full E2E tests would be massively beneficial, especially if we do go down the Queue route. A benefit of this general architecture, and anything that uses interfaces heavily, is that we can easily mock it (and the creation of an `InMemoryRepository` is exactly how we would do it.)
 
-### Future Evolution: Declarative Workflow Rules
-TODO: Expand on how this workflow engine could evolve from explicit transition maps plus policy helpers into a more declarative rule-driven or state-machine-style design if the number of products, roles, or workflow variants grows.
+### Declarative Workflow Rules
+We kind of cheat with out State Machines. We introduce some concepts of a full statemachine framework but not all of them. Mostly this is due to this being a takehome. Some things we may want to add are:
+  - Multiple approvers
+  - Rules based validation (deals over $10M need a seperate class of approver)
+  - More bespoke flow per Trade type/company.
 
 ## Smaller Improvements
 - We use `Decimal` for money. This is fine for the Takehome but we 100% should be using a real Money class that stores this as two parts, with a currency code. In reality we should use a hardened libary for it, such as `money`.
