@@ -161,9 +161,7 @@ class TestTradeDetails:
                 delivery_date=today,
             )
 
-        with pytest.raises(
-            TradeValidationError, match="booking an executed trade"
-        ):
+        with pytest.raises(TradeValidationError, match="booking an executed trade"):
             TradeDetails(
                 trading_entity="A",
                 counterparty="B",

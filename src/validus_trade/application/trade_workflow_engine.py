@@ -85,7 +85,9 @@ class TradeWorkflowEngine:
 
         rule.actor_policy(user, trade)
         transition_update = rule.mutation(trade, payload) if rule.mutation else None
-        return self._record_transition(trade, action, rule.to_state, user, transition_update)
+        return self._record_transition(
+            trade, action, rule.to_state, user, transition_update
+        )
 
     def create_draft(self, requester_id: str, details: TradeDetails) -> Trade:
         """Create a new trade in Draft state."""
