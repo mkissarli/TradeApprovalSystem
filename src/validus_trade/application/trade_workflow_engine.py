@@ -111,17 +111,16 @@ class TradeWorkflowEngine:
         """Submit a draft for approval."""
         return self._perform(trade_id, user_id, TradeAction.SUBMIT)
 
-    # There's also some weirdness around `Approve` and `Accept`. I've made them two 
-    # seperate actions. `Approve` is used when a user is reapproving a trade, and 
-    # `Accept` is used when a user is accepting a trade for the first time, based 
-    # on the `State Transition` table. The `Example Scenarios` actually use 
-    # `Approve` for both. Its easy to make these both represent the same thing. 
+    # The case study is inconsistent here: the state-transition table uses
+    # `Accept` for the first approval and `Approve` for reapproval, while the
+    # example scenarios use `Approve` for both. We use the example scenarios,
+    # and set `Accept` as an allias
     def accept(self, trade_id: uuid.UUID, user_id: str) -> Trade:
-        """Accept a submitted trade as the approver."""
-        return self._perform(trade_id, user_id, TradeAction.ACCEPT)
+        """Backward-compatible alias for approve."""
+        return self.approve(trade_id, user_id)
 
     def approve(self, trade_id: uuid.UUID, user_id: str) -> Trade:
-        """Reapprove an updated trade as the original requester."""
+        """Approve a trade, whether it needs initial approval or reapproval."""
         return self._perform(trade_id, user_id, TradeAction.APPROVE)
 
     def update(

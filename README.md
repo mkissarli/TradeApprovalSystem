@@ -6,7 +6,7 @@
 stateDiagram-v2
     [*] --> Draft
     Draft --> PendingApproval: Submit
-    PendingApproval --> Approved: Accept
+    PendingApproval --> Approved: Approve
     PendingApproval --> NeedsReapproval: Update
     PendingApproval --> Cancelled: Cancel
     NeedsReapproval --> Approved: Approve
@@ -77,9 +77,9 @@ If you want to plug this library into an external driving adapter (like a FastAP
 |---|---|---|---|---|
 | `create_draft(requester_id, details)` | Create | New trade | Requester | `Draft` |
 | `submit(trade_id, user_id)` | Submit | `Draft` | Requester | `PendingApproval` |
-| `accept(trade_id, user_id)` | Accept | `PendingApproval` | Approver who is not the requester | `Approved` |
+| `approve(trade_id, user_id)` | Approve | `PendingApproval`, `NeedsReapproval` | Approver who is not the requester for `PendingApproval`; original requester for `NeedsReapproval` | `Approved` |
+| `accept(trade_id, user_id)` | Accept | Alias of `approve` kept for backwards compatibility | Same as `approve` | `Approved` |
 | `update(trade_id, user_id, updated_details)` | Update | `PendingApproval` | Approver who is not the requester | `NeedsReapproval` |
-| `approve(trade_id, user_id)` | Approve | `NeedsReapproval` | Original requester | `Approved` |
 | `cancel(trade_id, user_id)` | Cancel | `PendingApproval`, `NeedsReapproval`, `Approved`, `SentToCounterparty` | Requester or approver | `Cancelled` |
 | `send_to_execute(trade_id, user_id)` | SendToExecute | `Approved` | Approver who is not the requester | `SentToCounterparty` |
 | `book(trade_id, user_id, final_strike)` | Book | `SentToCounterparty` | Requester or approver | `Executed` |
@@ -109,7 +109,7 @@ user_repo.add(User(user_id="Bob_Approver", is_approver=True))
 # 3. Initialize the workflow engine
 engine = TradeWorkflowEngine(trade_repo=trade_repo, user_repo=user_repo)
 
-# 4. Scenario A: submit and accept a trade
+# 4. Scenario A: submit and approve a trade
 today = date.today()
 details = TradeDetails(
     trading_entity="Validus Fund I",
@@ -125,7 +125,7 @@ details = TradeDetails(
 
 draft = engine.create_draft(requester_id="Alice_Requester", details=details)
 submitted = engine.submit(trade_id=draft.trade_id, user_id="Alice_Requester")
-accepted = engine.accept(trade_id=submitted.trade_id, user_id="Bob_Approver")
+approved = engine.approve(trade_id=submitted.trade_id, user_id="Bob_Approver")
 
 # 5. Scenario B: update, reapprove, send to execute, and book
 draft_for_update = engine.create_draft(
@@ -160,7 +160,7 @@ executed = engine.book(
     final_strike="1.1500",
 )
 
-print(accepted.state)
+print(approved.state)
 print(executed.execution_details.strike)
 print(executed.get_tabular_history())
 print(executed.get_details_at_version(0))
@@ -170,8 +170,7 @@ print(executed.get_trade_differences(0, 2))
 ## Misc Notes
 I decided to use Pydantic. Given Validus uses FastApi this seemed like a safe bet to be allowed, and makes it a lot easier to do the data validation we needed.
 
-There's also some weirdness around `Approve` and `Accept`. I've made them two seperate actions. `Approve` is used when a user is reapproving a trade, and `Accept` is used when a user is accepting a trade for the first time, based on the `State Transition` table. 
-The `Example Scenarios` actually use `Approve` for both.
+The case study is inconsistent about `Accept` versus `Approve`: the state-transition table separates them, but the example scenarios use `Approve` for both first approval and reapproval. I've gone with the examples, and use them interchangably.
 
 ## Architecture
 ### Why Hexagonal Architecture?

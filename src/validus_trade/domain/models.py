@@ -23,7 +23,6 @@ class TradeState(str, Enum):
 class TradeAction(str, Enum):
     CREATE = "Create"
     SUBMIT = "Submit"
-    ACCEPT = "Accept"
     APPROVE = "Approve"
     CANCEL = "Cancel"
     UPDATE = "Update"

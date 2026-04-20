@@ -1,5 +1,5 @@
 from validus_trade.domain.exceptions import UnauthorizedActionError
-from validus_trade.domain.models import Trade, User
+from validus_trade.domain.models import Trade, TradeState, User
 
 
 def must_be_requester_for_submit(user: User, trade: Trade) -> None:
@@ -32,3 +32,17 @@ def must_be_requester_or_approver(user: User, trade: Trade) -> None:
         raise UnauthorizedActionError(
             "Only the requester or an approver can perform this action."
         )
+
+
+def must_be_authorized_for_approval(user: User, trade: Trade) -> None:
+    if trade.state == TradeState.PENDING_APPROVAL:
+        must_be_approver_not_requester(user, trade)
+        return
+
+    if trade.state == TradeState.NEEDS_REAPPROVAL:
+        must_be_requester_for_reapproval(user, trade)
+        return
+
+    raise UnauthorizedActionError(
+        f"Approval is not allowed from trade state '{trade.state}'."
+    )

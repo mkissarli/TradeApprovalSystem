@@ -11,8 +11,8 @@ from validus_trade.domain.models import (
     User,
 )
 from validus_trade.domain.workflow_policies import (
+    must_be_authorized_for_approval,
     must_be_approver_not_requester,
-    must_be_requester_for_reapproval,
     must_be_requester_for_submit,
     must_be_requester_or_approver,
 )
@@ -57,11 +57,6 @@ RULES: dict[TradeAction, TransitionRule] = {
         to_state=TradeState.PENDING_APPROVAL,
         actor_policy=must_be_requester_for_submit,
     ),
-    TradeAction.ACCEPT: TransitionRule(
-        from_states=frozenset({TradeState.PENDING_APPROVAL}),
-        to_state=TradeState.APPROVED,
-        actor_policy=must_be_approver_not_requester,
-    ),
     TradeAction.UPDATE: TransitionRule(
         from_states=frozenset({TradeState.PENDING_APPROVAL}),
         to_state=TradeState.NEEDS_REAPPROVAL,
@@ -69,9 +64,11 @@ RULES: dict[TradeAction, TransitionRule] = {
         mutation=apply_trade_update,
     ),
     TradeAction.APPROVE: TransitionRule(
-        from_states=frozenset({TradeState.NEEDS_REAPPROVAL}),
+        from_states=frozenset(
+            {TradeState.PENDING_APPROVAL, TradeState.NEEDS_REAPPROVAL}
+        ),
         to_state=TradeState.APPROVED,
-        actor_policy=must_be_requester_for_reapproval,
+        actor_policy=must_be_authorized_for_approval,
     ),
     TradeAction.CANCEL: TransitionRule(
         from_states=frozenset(
